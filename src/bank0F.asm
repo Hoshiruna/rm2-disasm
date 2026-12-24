@@ -4,6 +4,27 @@
         .setcpu "6502"
 
 ; ----------------------------------------------------------------------------
+        .include "bosses/objects.inc"
+
+buttons_held              = $23
+buttons_pressed           = $27
+stage_id                  = $2A
+time_stop_flags           = $AA
+rematch_flags             = $BC
+extra_frame_period        = $FB
+extra_frame_counter       = $FC
+exit_x                    = $047F
+exit_y                    = $04BF
+dispatch_player_state     = $84EE
+update_enemy_objects      = $925B
+wait_frame_and_read_pad   = $C07F
+wait_extra_frame          = $C0D7
+complete_stage            = $C1F0
+draw_objects              = $CC74
+spawn_stage_objects       = $D655
+update_player_shots       = $DCCD
+init_child_object         = $F13E
+
 current_prg_bank:= $0029                        ; Software copy of the selected PRG bank.
 audio_queue_count:= $0066
 audio_update_pending:= $0067                    ; Checked after the MMC1 serial write completes.
@@ -180,9 +201,19 @@ LC0BA:
         .byte   $20,$0F,$80,$A9,$0E,$4C,$90,$F2 ; C26E 20 0F 80 A9 0E 4C 90 F2
         .byte   $4C,$79,$80,$01,$02,$04,$08,$10 ; C276 4C 79 80 01 02 04 08 10
         .byte   $20,$40,$80,$01,$02,$00,$00,$00 ; C27E 20 40 80 01 02 00 00 00
-        .byte   $04,$00,$00,$A9,$00,$8D,$AA,$05 ; C286 04 00 00 A9 00 8D AA 05
-        .byte   $8D,$A7,$05,$8D,$A9,$05,$8D,$A8 ; C28E 8D A7 05 8D A9 05 8D A8
-        .byte   $05,$85,$AA,$A9,$FE,$85,$B1,$60 ; C296 05 85 AA A9 FE 85 B1 60
+        .byte   $04,$00,$00                     ; C286 04 00 00
+
+; Reset the fight timers and enter the shared defeat sequence.
+start_boss_defeat:
+        lda     #$00                            ; C289 A9 00
+        sta     boss_defeated                   ; C28B 8D AA 05
+        sta     boss_aux1                       ; C28E 8D A7 05
+        sta     boss_aux2                       ; C291 8D A9 05
+        sta     boss_hit_timer                  ; C294 8D A8 05
+        sta     time_stop_flags                 ; C297 85 AA
+        lda     #$FE                            ; C299 A9 FE
+        sta     boss_state                      ; C29B 85 B1
+        rts                                     ; C29D 60
         .byte   $A9,$00,$85,$FD,$A9,$02,$8D,$54 ; C29E A9 00 85 FD A9 02 8D 54
         .byte   $03,$A9,$04,$8D,$55,$03,$A9,$BB ; C2A6 03 A9 04 8D 55 03 A9 BB
         .byte   $85,$FD,$20,$86,$C3,$C6,$FD,$D0 ; C2AE 85 FD 20 86 C3 C6 FD D0
@@ -311,16 +342,52 @@ call_stage_select_bank_0d:
         .byte   $B7,$03,$48,$A9,$32,$20,$51,$C0 ; C58B B7 03 48 A9 32 20 51 C0
         .byte   $A9,$0D,$20,$00,$C0,$20,$03,$80 ; C593 A9 0D 20 00 C0 20 03 80
         .byte   $68,$8D,$B7,$03,$68,$8D,$B6,$03 ; C59B 68 8D B7 03 68 8D B6 03
-        .byte   $A9,$0E,$20,$00,$C0,$60,$A5,$B1 ; C5A3 A9 0E 20 00 C0 60 A5 B1
-        .byte   $F0,$43,$A9,$0B,$20,$00,$C0,$20 ; C5AB F0 43 A9 0B 20 00 C0 20
-        .byte   $03,$80,$A9,$0E,$20,$00,$C0,$AD ; C5B3 03 80 A9 0E 20 00 C0 AD
-        .byte   $AA,$05,$F0,$31,$A5,$2A,$C9,$0C ; C5BB AA 05 F0 31 A5 2A C9 0C
-        .byte   $D0,$28,$A5,$BC,$C9,$FF,$F0,$22 ; C5C3 D0 28 A5 BC C9 FF F0 22
-        .byte   $A2,$0F,$5E,$30,$04,$CA,$10,$FA ; C5CB A2 0F 5E 30 04 CA 10 FA
-        .byte   $20,$89,$C2,$A9,$00,$85,$2B,$A9 ; C5D3 20 89 C2 A9 00 85 2B A9
-        .byte   $7D,$A2,$0F,$20,$3E,$F1,$A9,$20 ; C5DB 7D A2 0F 20 3E F1 A9 20
-        .byte   $8D,$7F,$04,$A9,$AB,$8D,$BF,$04 ; C5E3 8D 7F 04 A9 AB 8D BF 04
-        .byte   $D0,$03,$4C,$F0,$C1,$60,$48,$AD ; C5EB D0 03 4C F0 C1 60 48 AD
+        .byte   $A9,$0E,$20,$00,$C0,$60         ; C5A3 A9 0E 20 00 C0 60
+
+; The main loop calls here with bank $0E mapped. State zero skips the boss.
+update_boss:
+        lda     boss_state                      ; C5A9 A5 B1
+        beq     boss_update_done                ; C5AB F0 43
+        lda     #$0B                            ; C5AD A9 0B
+        jsr     select_prg_bank                 ; C5AF 20 00 C0
+
+; Bank $0B:$8003 dispatches by boss_id, then by boss_state.
+        jsr     L8003                           ; C5B2 20 03 80
+        lda     #$0E                            ; C5B5 A9 0E
+        jsr     select_prg_bank                 ; C5B7 20 00 C0
+        lda     boss_defeated                   ; C5BA AD AA 05
+        beq     boss_update_done                ; C5BD F0 31
+        lda     stage_id                        ; C5BF A5 2A
+        cmp     #$0C                            ; C5C1 C9 0C
+        bne     finish_boss_stage               ; C5C3 D0 28
+        lda     rematch_flags                   ; C5C5 A5 BC
+        cmp     #$FF                            ; C5C7 C9 FF
+        beq     finish_boss_stage               ; C5C9 F0 22
+
+; The rematch room clears objects and spawns an exit after a defeat.
+        ldx     #$0F                            ; C5CB A2 0F
+clear_rematch_objects:
+        lsr     enemy_flags,x                   ; C5CD 5E 30 04
+        dex                                     ; C5D0 CA
+        bpl     clear_rematch_objects           ; C5D1 10 FA
+        jsr     start_boss_defeat               ; C5D3 20 89 C2
+        lda     #$00                            ; C5D6 A9 00
+        sta     object_slot                     ; C5D8 85 2B
+        lda     #$7D                            ; C5DA A9 7D
+        ldx     #$0F                            ; C5DC A2 0F
+        jsr     init_child_object               ; C5DE 20 3E F1
+        lda     #$20                            ; C5E1 A9 20
+        sta     exit_x                          ; C5E3 8D 7F 04
+        lda     #$AB                            ; C5E6 A9 AB
+        sta     exit_y                          ; C5E8 8D BF 04
+        bne     boss_update_done                ; C5EB D0 03
+finish_boss_stage:
+        jmp     complete_stage                  ; C5ED 4C F0 C1
+
+boss_update_done:
+        rts                                     ; C5F0 60
+
+        .byte   $48,$AD                         ; C5F1 48 AD
         .byte   $A7,$05,$85,$09,$AD,$A9,$05,$85 ; C5F3 A7 05 85 09 AD A9 05 85
         .byte   $08,$68,$20,$09,$C7,$18,$AD,$B7 ; C5FB 08 68 20 09 C7 18 AD B7
         .byte   $03,$69,$20,$8D,$B7,$03,$AD,$B6 ; C603 03 69 20 8D B7 03 AD B6
@@ -421,15 +488,48 @@ LC6E3:
         .byte   $4C,$C6,$C7,$A9,$30,$20,$51,$C0 ; C7EB 4C C6 C7 A9 30 20 51 C0
         .byte   $A9,$00,$85,$2C,$85,$3E,$85,$3F ; C7F3 A9 00 85 2C 85 3E 85 3F
         .byte   $A9,$40,$85,$42,$A9,$0E,$20,$00 ; C7FB A9 40 85 42 A9 0E 20 00
-        .byte   $C0,$60,$A5,$2A,$85,$B3,$A9,$0B ; C803 C0 60 A5 2A 85 B3 A9 0B
-        .byte   $20,$00,$C0,$20,$00,$80,$A9,$0E ; C80B 20 00 C0 20 00 80 A9 0E
-        .byte   $20,$00,$C0,$A9,$00,$85,$23,$85 ; C813 20 00 C0 A9 00 85 23 85
-        .byte   $27,$20,$EE,$84,$20,$CD,$DC,$20 ; C81B 27 20 EE 84 20 CD DC 20
-        .byte   $55,$D6,$20,$A9,$C5,$20,$5B,$92 ; C823 55 D6 20 A9 C5 20 5B 92
-        .byte   $20,$74,$CC,$A5,$FB,$F0,$0F,$E6 ; C82B 20 74 CC A5 FB F0 0F E6
-        .byte   $FC,$C5,$FC,$F0,$02,$B0,$07,$20 ; C833 FC C5 FC F0 02 B0 07 20
-        .byte   $D7,$C0,$A9,$00,$85,$FC,$20,$7F ; C83B D7 C0 A9 00 85 FC 20 7F
-        .byte   $C0,$A5,$B1,$C9,$02,$90,$CC,$60 ; C843 C0 A5 B1 C9 02 90 CC 60
+        .byte   $C0,$60                         ; C803 C0 60
+
+; Normal entry copies stage_id. Rematches enter at $C809 with boss_id set.
+start_stage_boss:
+        lda     stage_id                        ; C805 A5 2A
+        sta     boss_id                         ; C807 85 B3
+start_selected_boss:
+        lda     #$0B                            ; C809 A9 0B
+        jsr     select_prg_bank                 ; C80B 20 00 C0
+
+; Bank $0B:$8000 initializes the boss in object slot 1.
+        jsr     L8000                           ; C80E 20 00 80
+        lda     #$0E                            ; C811 A9 0E
+        jsr     select_prg_bank                 ; C813 20 00 C0
+
+; Hold player input at zero until the intro and HP refill are complete.
+run_boss_intro_frame:
+        lda     #$00                            ; C816 A9 00
+        sta     buttons_held                    ; C818 85 23
+        sta     buttons_pressed                 ; C81A 85 27
+        jsr     dispatch_player_state           ; C81C 20 EE 84
+        jsr     update_player_shots             ; C81F 20 CD DC
+        jsr     spawn_stage_objects             ; C822 20 55 D6
+        jsr     update_boss                     ; C825 20 A9 C5
+        jsr     update_enemy_objects            ; C828 20 5B 92
+        jsr     draw_objects                    ; C82B 20 74 CC
+        lda     extra_frame_period              ; C82E A5 FB
+        beq     wait_boss_intro_frame           ; C830 F0 0F
+        inc     extra_frame_counter             ; C832 E6 FC
+        cmp     extra_frame_counter             ; C834 C5 FC
+        beq     wait_extra_intro_frame          ; C836 F0 02
+        bcs     wait_boss_intro_frame           ; C838 B0 07
+wait_extra_intro_frame:
+        jsr     wait_extra_frame                ; C83A 20 D7 C0
+        lda     #$00                            ; C83D A9 00
+        sta     extra_frame_counter             ; C83F 85 FC
+wait_boss_intro_frame:
+        jsr     wait_frame_and_read_pad         ; C841 20 7F C0
+        lda     boss_state                      ; C844 A5 B1
+        cmp     #$02                            ; C846 C9 02
+        bcc     run_boss_intro_frame            ; C848 90 CC
+        rts                                     ; C84A 60
         .byte   $A9,$00,$85,$03,$85,$04,$A5,$01 ; C84B A9 00 85 03 85 04 A5 01
         .byte   $05,$02,$D0,$03,$85,$03,$60,$A0 ; C853 05 02 D0 03 85 03 60 A0
         .byte   $08,$06,$03,$26,$01,$26,$04,$38 ; C85B 08 06 03 26 01 26 04 38

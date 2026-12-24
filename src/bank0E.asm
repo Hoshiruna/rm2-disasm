@@ -4,6 +4,20 @@
         .setcpu "6502"
 
 ; ----------------------------------------------------------------------------
+        .include "bosses/objects.inc"
+
+attack_step               = $0110
+child_step                = $0120
+enqueue_audio_command     = $C051
+blast_offset_y            = $E11C
+blast_offset_x            = $E12C
+blast_offset_page         = $E13C
+update_enemy_object       = $EE98
+check_object_vertical     = $F00A
+check_object_terrain      = $F0AD
+spawn_child_object        = $F137
+aim_object_at_player      = $F175
+
 L0008           := $0008
 buttons_held    := $0023
 buttons_pressed := $0027
@@ -17,7 +31,7 @@ PPUSTATUS       := $2002
 write_mmc1_control:= $C05D                      ; Control-register write routine in fixed bank $0F.
 enter_title_screen:= $C557                      ; Fixed-bank wrapper.
 enter_stage_select:= $C565                      ; Fixed-bank wrapper.
-LC5A9           := $C5A9
+update_boss     := $C5A9
 LCB89           := $CB89
 LCC74           := $CC74
 LD655           := $D655
@@ -153,8 +167,8 @@ L8181:
         jsr     dispatch_player_state           ; 8184 20 EE 84
         jsr     LDCCD                           ; 8187 20 CD DC
         jsr     LD655                           ; 818A 20 55 D6
-        jsr     LC5A9                           ; 818D 20 A9 C5
-        jsr     L925B                           ; 8190 20 5B 92
+        jsr     update_boss                     ; 818D 20 A9 C5
+        jsr     update_enemy_objects            ; 8190 20 5B 92
         jsr     LCC74                           ; 8193 20 74 CC
         .byte   $A5,$37,$F0,$03,$20,$78,$82,$A5 ; 8196 A5 37 F0 03 20 78 82 A5
         .byte   $FB,$F0,$0F,$E6,$FC,$C5,$FC,$F0 ; 819E FB F0 0F E6 FC C5 FC F0
@@ -773,7 +787,7 @@ L89AB:
         .byte   $05,$68,$8D,$22,$04,$A2,$0F,$A9 ; 9243 05 68 8D 22 04 A2 0F A9
         .byte   $FF,$9D,$00,$01,$9D,$30,$01,$A9 ; 924B FF 9D 00 01 9D 30 01 A9
         .byte   $00,$9D,$60,$01,$CA,$10,$F0,$60 ; 9253 00 9D 60 01 CA 10 F0 60
-L925B:
+update_enemy_objects:
         .byte   $38,$AD,$60,$04,$E5,$1F,$85,$2D ; 925B 38 AD 60 04 E5 1F 85 2D
         .byte   $A5,$AA,$F0,$04,$C9,$04,$D0,$37 ; 9263 A5 AA F0 04 C9 04 D0 37
         .byte   $A2,$10,$86,$2B,$BD,$20,$04,$10 ; 926B A2 10 86 2B BD 20 04 10
@@ -799,12 +813,22 @@ L925B:
         .byte   $54,$69,$F4,$ED,$46,$7E,$85,$A6 ; 930B 54 69 F4 ED 46 7E 85 A6
         .byte   $C2,$2B,$5A,$AB,$B8,$C5,$2A,$F1 ; 9313 C2 2B 5A AB B8 C5 2A F1
         .byte   $0D,$2E,$D7,$D7,$D3,$F2,$EA,$C3 ; 931B 0D 2E D7 D7 D3 F2 EA C3
-        .byte   $EC,$4E,$2B,$89,$A4,$12,$8F,$96 ; 9323 EC 4E 2B 89 A4 12 8F 96
+        .byte   $EC,$4E                         ; 9323 EC 4E
+
+; Flash Man uses the generic movement handler for type $35.
+        .lobytes move_generic_enemy             ; 9325 2B
+
+        .byte   $89,$A4,$12,$8F,$96             ; 9326 89 A4 12 8F 96
         .byte   $2B,$30,$4C,$A3,$2B,$49,$49,$81 ; 932B 2B 30 4C A3 2B 49 49 81
         .byte   $81,$A1,$E0,$1B,$FA,$8A,$97,$0B ; 9333 81 A1 E0 1B FA 8A 97 0B
         .byte   $12,$12,$2B,$F0,$21,$96,$D0,$5C ; 933B 12 12 2B F0 21 96 D0 5C
-        .byte   $69,$6D,$71,$E5,$D7,$41,$E3,$2B ; 9343 69 6D 71 E5 D7 41 E3 2B
-        .byte   $20,$2B,$4B,$67,$2B,$2B,$2B,$18 ; 934B 20 2B 4B 67 2B 2B 2B 18
+        .byte   $69,$6D,$71,$E5,$D7             ; 9343 69 6D 71 E5 D7
+
+; Attacks $58-$62. See bosses/attacks.asm.
+        .lobytes heat_flame, quick_boomerang, move_generic_enemy ; 9348 41 E3 2B
+        .lobytes bubble_lead, move_generic_enemy, air_tornado ; 934B 20 2B 4B
+        .lobytes crash_bomb, move_generic_enemy, move_generic_enemy ; 934E 67 2B 2B
+        .lobytes move_generic_enemy, wood_leaf  ; 9351 2B 18
         .byte   $55,$91,$7A,$B7,$CE,$2B,$FE,$32 ; 9353 55 91 7A B7 CE 2B FE 32
         .byte   $EF,$2B,$25,$2B,$2B,$98,$AD,$30 ; 935B EF 2B 25 2B 2B 98 AD 30
         .byte   $30,$79,$A9,$A9,$B1,$A9,$B1,$A9 ; 9363 30 79 A9 A9 B1 A9 B1 A9
@@ -815,12 +839,22 @@ L925B:
         .byte   $A1,$A1,$A2,$A3,$A4,$A4,$A4,$A4 ; 938B A1 A1 A2 A3 A4 A4 A4 A4
         .byte   $A4,$98,$A5,$A5,$A5,$A5,$A6,$A6 ; 9393 A4 98 A5 A5 A5 A5 A6 A6
         .byte   $A7,$A7,$A7,$A7,$A7,$A7,$A8,$A9 ; 939B A7 A7 A7 A7 A7 A7 A8 A9
-        .byte   $A9,$AA,$98,$AB,$AB,$AC,$AC,$AC ; 93A3 A9 AA 98 AB AB AC AC AC
+        .byte   $A9,$AA                         ; 93A3 A9 AA
+
+; Flash Man uses the generic movement handler for type $35.
+        .hibytes move_generic_enemy             ; 93A5 98
+
+        .byte   $AB,$AB,$AC,$AC,$AC             ; 93A6 AB AB AC AC AC
         .byte   $98,$AD,$AD,$AD,$98,$AE,$AE,$AF ; 93AB 98 AD AD AD 98 AE AE AF
         .byte   $AF,$AF,$AF,$B0,$B0,$B1,$B1,$B2 ; 93B3 AF AF AF B0 B0 B1 B1 B2
         .byte   $B2,$B2,$98,$B2,$B4,$B4,$B4,$B5 ; 93BB B2 B2 98 B2 B4 B4 B4 B5
-        .byte   $B5,$B5,$B5,$B5,$A7,$B6,$B6,$98 ; 93C3 B5 B5 B5 B5 A7 B6 B6 98
-        .byte   $B7,$98,$B7,$B7,$98,$98,$98,$B8 ; 93CB B7 98 B7 B7 98 98 98 B8
+        .byte   $B5,$B5,$B5,$B5,$A7             ; 93C3 B5 B5 B5 B5 A7
+
+; Attacks $58-$62. See bosses/attacks.asm.
+        .hibytes heat_flame, quick_boomerang, move_generic_enemy ; 93C8 B6 B6 98
+        .hibytes bubble_lead, move_generic_enemy, air_tornado ; 93CB B7 98 B7
+        .hibytes crash_bomb, move_generic_enemy, move_generic_enemy ; 93CE B7 98 98
+        .hibytes move_generic_enemy, wood_leaf  ; 93D1 98 B8
         .byte   $B8,$B8,$B9,$B9,$B9,$98,$B9,$BA ; 93D3 B8 B8 B9 B9 B9 98 B9 BA
         .byte   $BA,$98,$BB,$98,$98,$BB,$BB,$BC ; 93DB BA 98 BB 98 98 BB BB BC
         .byte   $BC,$BC,$BC,$BC,$BC,$BC,$BC,$BC ; 93E3 BC BC BC BC BC BC BC BC
@@ -960,7 +994,13 @@ L925B:
         .byte   $0A,$20,$C0,$CB,$A6,$2B,$A5,$00 ; 9813 0A 20 C0 CB A6 2B A5 00
         .byte   $29,$01,$D0,$08,$BD,$20,$04,$49 ; 981B 29 01 D0 08 BD 20 04 49
         .byte   $40,$9D,$20,$04,$20,$98,$EE,$60 ; 9823 40 9D 20 04 20 98 EE 60
-        .byte   $20,$98,$EE,$60,$BD,$A0,$06,$C9 ; 982B 20 98 EE 60 BD A0 06 C9
+; Shared by straight shots, the leaf shield and other objects.
+
+move_generic_enemy:
+        jsr     update_enemy_object             ; 982B 20 98 EE
+        rts                                     ; 982E 60
+
+        .byte   $BD,$A0,$06,$C9                 ; 982F BD A0 06 C9
         .byte   $09,$B0,$18,$A9,$01,$85,$01,$A9 ; 9833 09 B0 18 A9 01 85 01 A9
         .byte   $0D,$20,$CF,$96,$B0,$35,$A9,$09 ; 983B 0D 20 CF 96 B0 35 A9 09
         .byte   $9D,$A0,$06,$A9,$00,$9D,$80,$06 ; 9843 9D A0 06 A9 00 9D 80 06
@@ -1922,74 +1962,11 @@ L925B:
         .byte   $91,$EF,$60,$4C,$7A,$B9,$0F,$39 ; B623 91 EF 60 4C 7A B9 0F 39
         .byte   $18,$12,$0F,$39,$18,$01,$0F,$39 ; B62B 18 12 0F 39 18 01 0F 39
         .byte   $18,$01,$0F,$39,$18,$01,$0F,$39 ; B633 18 01 0F 39 18 01 0F 39
-        .byte   $18,$01,$0F,$39,$18,$0F,$BD,$10 ; B63B 18 01 0F 39 18 0F BD 10
-        .byte   $01,$D0,$5B,$A9,$03,$85,$01,$A9 ; B643 01 D0 5B A9 03 85 01 A9
-        .byte   $04,$85,$02,$20,$AD,$F0,$A5,$03 ; B64B 04 85 02 20 AD F0 A5 03
-        .byte   $F0,$04,$5E,$20,$04,$60,$A5,$00 ; B653 F0 04 5E 20 04 60 A5 00
-        .byte   $F0,$78,$A9,$04,$85,$01,$A9,$58 ; B65B F0 78 A9 04 85 01 A9 58
-        .byte   $20,$37,$F1,$B0,$1E,$A6,$01,$BD ; B663 20 37 F1 B0 1E A6 01 BD
-        .byte   $D9,$B6,$99,$70,$06,$BD,$DE,$B6 ; B66B D9 B6 99 70 06 BD DE B6
-        .byte   $99,$50,$06,$A9,$01,$99,$20,$01 ; B673 99 50 06 A9 01 99 20 01
-        .byte   $A9,$1F,$99,$F0,$04,$A6,$2B,$C6 ; B67B A9 1F 99 F0 04 A6 2B C6
-        .byte   $01,$D0,$DB,$A9,$81,$9D,$20,$04 ; B683 01 D0 DB A9 81 9D 20 04
-        .byte   $A9,$00,$9D,$60,$06,$9D,$40,$06 ; B68B A9 00 9D 60 06 9D 40 06
-        .byte   $9D,$20,$06,$9D,$00,$06,$A9,$1F ; B693 9D 20 06 9D 00 06 A9 1F
-        .byte   $9D,$E0,$04,$FE,$10,$01,$BD,$10 ; B69B 9D E0 04 FE 10 01 BD 10
-        .byte   $01,$C9,$01,$D0,$24,$DE,$E0,$04 ; B6A3 01 C9 01 D0 24 DE E0 04
-        .byte   $D0,$28,$18,$BD,$60,$06,$49,$FF ; B6AB D0 28 18 BD 60 06 49 FF
-        .byte   $69,$01,$9D,$60,$06,$BD,$40,$06 ; B6B3 69 01 9D 60 06 BD 40 06
-        .byte   $49,$FF,$69,$00,$9D,$40,$06,$FE ; B6BB 49 FF 69 00 9D 40 06 FE
-        .byte   $10,$01,$A9,$1F,$9D,$E0,$04,$D0 ; B6C3 10 01 A9 1F 9D E0 04 D0
-        .byte   $09,$DE,$E0,$04,$D0,$04,$5E,$20 ; B6CB 09 DE E0 04 D0 04 5E 20
-        .byte   $04,$60,$20,$98,$EE,$60,$00,$41 ; B6D3 04 60 20 98 EE 60 00 41
-        .byte   $82,$C4,$06,$00,$00,$00,$00,$01 ; B6DB 82 C4 06 00 00 00 00 01
-        .byte   $BD,$10,$01,$D0,$1D,$DE,$E0,$04 ; B6E3 BD 10 01 D0 1D DE E0 04
-        .byte   $D0,$2F,$FE,$10,$01,$A9,$1F,$9D ; B6EB D0 2F FE 10 01 A9 1F 9D
-        .byte   $E0,$04,$A9,$00,$9D,$00,$06,$9D ; B6F3 E0 04 A9 00 9D 00 06 9D
-        .byte   $20,$06,$9D,$40,$06,$9D,$60,$06 ; B6FB 20 06 9D 40 06 9D 60 06
-        .byte   $F0,$17,$C9,$01,$D0,$13,$DE,$E0 ; B703 F0 17 C9 01 D0 13 DE E0
-        .byte   $04,$D0,$0E,$FE,$10,$01,$A9,$00 ; B70B 04 D0 0E FE 10 01 A9 00
-        .byte   $85,$08,$A9,$04,$85,$09,$20,$75 ; B713 85 08 A9 04 85 09 20 75
-        .byte   $F1,$20,$98,$EE,$60,$BD,$40,$06 ; B71B F1 20 98 EE 60 BD 40 06
-        .byte   $08,$A9,$07,$85,$00,$A9,$08,$85 ; B723 08 A9 07 85 00 A9 08 85
-        .byte   $02,$20,$AD,$F0,$28,$10,$0E,$A5 ; B72B 02 20 AD F0 28 10 0E A5
-        .byte   $00,$F0,$0A,$A9,$03,$9D,$40,$06 ; B733 00 F0 0A A9 03 9D 40 06
-        .byte   $A9,$76,$9D,$60,$06,$A5,$03,$F0 ; B73B A9 76 9D 60 06 A5 03 F0
-        .byte   $03,$5E,$20,$04,$20,$98,$EE,$60 ; B743 03 5E 20 04 20 98 EE 60
-        .byte   $BD,$E0,$04,$F0,$13,$DE,$E0,$04 ; B74B BD E0 04 F0 13 DE E0 04
-        .byte   $D0,$0E,$A9,$00,$9D,$00,$06,$9D ; B753 D0 0E A9 00 9D 00 06 9D
-        .byte   $20,$06,$9D,$60,$06,$9D,$40,$06 ; B75B 20 06 9D 60 06 9D 40 06
-        .byte   $20,$98,$EE,$60,$BD,$E0,$04,$D0 ; B763 20 98 EE 60 BD E0 04 D0
-        .byte   $3A,$A9,$00,$9D,$A0,$06,$9D,$80 ; B76B 3A A9 00 9D A0 06 9D 80
-        .byte   $06,$A9,$07,$85,$01,$A9,$08,$85 ; B773 06 A9 07 85 01 A9 08 85
-        .byte   $02,$20,$0A,$F0,$A5,$00,$D0,$03 ; B77B 02 20 0A F0 A5 00 D0 03
-        .byte   $4C,$08,$B8,$A9,$00,$9D,$20,$06 ; B783 4C 08 B8 A9 00 9D 20 06
-        .byte   $9D,$00,$06,$9D,$60,$06,$9D,$40 ; B78B 9D 00 06 9D 60 06 9D 40
-        .byte   $06,$FE,$A0,$06,$A9,$2E,$20,$51 ; B793 06 FE A0 06 A9 2E 20 51
-        .byte   $C0,$A9,$1F,$9D,$10,$01,$FE,$E0 ; B79B C0 A9 1F 9D 10 01 FE E0
-        .byte   $04,$D0,$62,$C9,$01,$D0,$0D,$DE ; B7A3 04 D0 62 C9 01 D0 0D DE
-        .byte   $10,$01,$D0,$59,$FE,$E0,$04,$A9 ; B7AB 10 01 D0 59 FE E0 04 A9
-        .byte   $38,$9D,$10,$01,$BD,$10,$01,$29 ; B7B3 38 9D 10 01 BD 10 01 29
-        .byte   $07,$D0,$3F,$A9,$2B,$20,$51,$C0 ; B7BB 07 D0 3F A9 2B 20 51 C0
-        .byte   $BD,$10,$01,$4A,$29,$0C,$85,$02 ; B7C3 BD 10 01 4A 29 0C 85 02
-        .byte   $A2,$04,$85,$01,$A9,$5F,$20,$37 ; B7CB A2 04 85 01 A9 5F 20 37
-        .byte   $F1,$B0,$27,$A6,$02,$18,$B9,$B0 ; B7D3 F1 B0 27 A6 02 18 B9 B0
-        .byte   $04,$7D,$1C,$E1,$99,$B0,$04,$18 ; B7DB 04 7D 1C E1 99 B0 04 18
-        .byte   $B9,$70,$04,$7D,$2C,$E1,$99,$70 ; B7E3 B9 70 04 7D 2C E1 99 70
-        .byte   $04,$B9,$50,$04,$7D,$3C,$E1,$99 ; B7EB 04 B9 50 04 7D 3C E1 99
-        .byte   $50,$04,$A6,$2B,$E6,$02,$C6,$01 ; B7F3 50 04 A6 2B E6 02 C6 01
-        .byte   $D0,$D2,$A6,$2B,$DE,$10,$01,$10 ; B7FB D0 D2 A6 2B DE 10 01 10
-        .byte   $04,$5E,$20,$04,$60,$BD,$A0,$06 ; B803 04 5E 20 04 60 BD A0 06
-        .byte   $C9,$04,$D0,$05,$A9,$02,$9D,$A0 ; B80B C9 04 D0 05 A9 02 9D A0
-        .byte   $06,$20,$98,$EE,$60,$BD,$E0,$04 ; B813 06 20 98 EE 60 BD E0 04
-        .byte   $D0,$09,$A9,$00,$9D,$80,$06,$20 ; B81B D0 09 A9 00 9D 80 06 20
-        .byte   $98,$EE,$60,$BD,$A0,$06,$1D,$80 ; B823 98 EE 60 BD A0 06 1D 80
-        .byte   $06,$D0,$12,$BD,$20,$04,$49,$40 ; B82B 06 D0 12 BD 20 04 49 40
-        .byte   $9D,$20,$04,$A9,$FE,$9D,$40,$06 ; B833 9D 20 04 A9 FE 9D 40 06
-        .byte   $A9,$00,$9D,$60,$06,$18,$BD,$60 ; B83B A9 00 9D 60 06 18 BD 60
-        .byte   $06,$69,$20,$9D,$60,$06,$BD,$40 ; B843 06 69 20 9D 60 06 BD 40
-        .byte   $06,$69,$00,$9D,$40,$06,$20,$98 ; B84B 06 69 00 9D 40 06 20 98
-        .byte   $EE,$60,$A5,$2A,$C9,$08,$F0,$15 ; B853 EE 60 A5 2A C9 08 F0 15
+        .byte   $18,$01,$0F,$39,$18,$0F         ; B63B 18 01 0F 39 18 0F
+
+        .include "bosses/attacks.asm"           ; $B641-$B854
+
+        .byte   $A5,$2A,$C9,$08,$F0,$15         ; B855 A5 2A C9 08 F0 15
         .byte   $A9,$58,$9D,$50,$01,$38,$BD,$A0 ; B85B A9 58 9D 50 01 38 BD A0
         .byte   $04,$E9,$18,$9D,$60,$01,$A5,$AA ; B863 04 E9 18 9D 60 01 A5 AA
         .byte   $D0,$20,$4C,$7A,$B9,$A9,$10,$9D ; B86B D0 20 4C 7A B9 A9 10 9D
